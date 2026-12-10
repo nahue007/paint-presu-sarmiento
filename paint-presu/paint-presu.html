@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presupuestos de pintura</title>
+<meta name="claude:search" content="Herramienta para comparar presupuestos de pintores o proveedores. Se carga cada presupuesto con fecha, costo de materiales y costo de mano de obra, y la página los ordena del más barato al más caro en una tier-list de S a D. Muestra la proporción materiales y mano de obra de cada oferta y la diferencia contra la más económica. También se la puede llamar comparador de cotizaciones o ranking de presupuestos de obra.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan: ficha de muestrario de pintura. Bloques de color plano, números grandes, tier-list clásica de S a D.
+   Layout: formulario fijo a la izquierda, ranking a la derecha; una columna en celular. */
+:root{
+  --bg:#F2F4F0; --surface:#FFFFFF; --ink:#18201D; --muted:#58645F; --line:#D9DED8;
+  --accent:#2B3FD0; --accent-ink:#FFFFFF; --mat:#2B3FD0; --lab:#C2417C;
+  --field:#F7F8F5; --shadow:0 1px 0 rgba(24,32,29,.06), 0 8px 24px -12px rgba(24,32,29,.18);
+  --font-display:"Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif;
+  --font-body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#111513; --surface:#1A201E; --ink:#ECEFEC; --muted:#9BA7A2; --line:#2B3430;
+    --accent:#8394FF; --accent-ink:#0E1330; --mat:#8394FF; --lab:#F27DB0;
+    --field:#141917; --shadow:0 1px 0 rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111513; --surface:#1A201E; --ink:#ECEFEC; --muted:#9BA7A2; --line:#2B3430;
+  --accent:#8394FF; --accent-ink:#0E1330; --mat:#8394FF; --lab:#F27DB0;
+  --field:#141917; --shadow:0 1px 0 rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.45;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:var(--font-display);text-wrap:balance;margin:0}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 56px}
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px}
+.top h1{font-size:clamp(2rem,5vw,3.25rem);font-weight:800;letter-spacing:-.02em;line-height:1}
+.top p{margin:8px 0 0;color:var(--muted);max-width:52ch}
+.swatches{display:flex;gap:0;border-radius:10px;overflow:hidden;box-shadow:var(--shadow);flex:none}
+.swatches i{display:block;width:34px;height:52px}
+.swatches i:nth-child(1){background:#1E9E6A}.swatches i:nth-child(2){background:#7DB82E}.swatches i:nth-child(3){background:#E5B31C}
+.swatches i:nth-child(4){background:#EE7F28}.swatches i:nth-child(5){background:#D9433B}
+</style>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Presupuestos de pintura</h1>
+      <p>Cargá lo que te pasó cada proveedor, separando materiales y mano de obra. El ranking se arma solo, del más conveniente al más caro.</p>
+    </div>
+    <div class="swatches" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+  </header>
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:22px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow);min-width:0}
+.stat small{display:block;color:var(--muted);font-size:.8rem;font-weight:500;letter-spacing:.02em}
+.stat strong{display:block;font-family:var(--font-display);font-size:1.55rem;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-top:4px}
+.stat span{display:block;color:var(--muted);font-size:.88rem;overflow-wrap:anywhere}
+</style>
+  <section class="stats" id="stats" aria-label="Resumen"></section>
+
+<style>
+.layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:24px;align-items:start}
+@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:var(--shadow)}
+.panel.sticky{position:sticky;top:16px}
+@media (max-width:900px){.panel.sticky{position:static}}
+.panel h2{font-size:1.25rem;font-weight:700;margin-bottom:14px}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field label{font-size:.85rem;font-weight:600}
+.field .hint{font-size:.78rem;color:var(--muted)}
+.input{width:100%;background:var(--field);border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;font-size:1rem;transition:border-color .15s}
+.input:hover{border-color:var(--muted)}
+.input:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+textarea.input{resize:vertical;min-height:64px}
+.money{position:relative}
+.money span{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-weight:600;pointer-events:none}
+.money .input{padding-left:30px;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:baseline}
+.dot.m{background:var(--mat)}.dot.l{background:var(--lab)}
+.preview{display:flex;justify-content:space-between;align-items:baseline;border-top:1.5px dashed var(--line);padding-top:12px;margin:4px 0 14px}
+.preview span{color:var(--muted);font-size:.88rem}
+.preview strong{font-family:var(--font-display);font-size:1.5rem;font-variant-numeric:tabular-nums}
+.btn{border:0;border-radius:10px;padding:12px 16px;font-weight:600;cursor:pointer;transition:transform .1s,background .15s}
+.btn.primary{background:var(--accent);color:var(--accent-ink);width:100%}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.primary:active{transform:translateY(1px)}
+.btn.ghost{background:transparent;border:1.5px solid var(--line);width:100%;margin-top:8px}
+.btn.ghost:hover{border-color:var(--muted)}
+.err{color:#C4332B;font-size:.85rem;min-height:1.2em;margin:0 0 8px}
+:root[data-theme="dark"] .err{color:#FF8A82}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .err{color:#FF8A82}}
+.status{margin:14px 0 0;color:var(--muted);font-size:.78rem}
+</style>
+  <div class="layout">
+    <aside class="panel sticky" aria-labelledby="form-title">
+      <h2 id="form-title">Agregar presupuesto</h2>
+      <form id="form" novalidate>
+        <div class="field">
+          <label for="f-name">Proveedor</label>
+          <input class="input" id="f-name" name="name" type="text" autocomplete="off" placeholder="Nombre del pintor o empresa" maxlength="80">
+        </div>
+        <div class="field">
+          <label for="f-date">Fecha del presupuesto</label>
+          <input class="input" id="f-date" name="date" type="date">
+        </div>
+        <div class="field">
+          <label for="f-mat"><i class="dot m"></i>Materiales</label>
+          <div class="money"><span>$</span><input class="input" id="f-mat" name="mat" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+          <span class="hint">Pintura, enduido, rodillos, cintas. Ej: 450.000</span>
+        </div>
+        <div class="field">
+          <label for="f-lab"><i class="dot l"></i>Mano de obra</label>
+          <div class="money"><span>$</span><input class="input" id="f-lab" name="lab" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+          <span class="hint">Lo que cobra por trabajar. Ej: 800.000</span>
+        </div>
+        <div class="field">
+          <label for="f-notes">Notas (opcional)</label>
+          <textarea class="input" id="f-notes" name="notes" maxlength="240" placeholder="Plazo, manos de pintura, forma de pago…"></textarea>
+        </div>
+        <div class="preview"><span>Total del presupuesto</span><strong id="f-total">$ 0</strong></div>
+        <p class="err" id="f-err" role="alert"></p>
+        <button class="btn primary" type="submit" id="f-submit">Guardar presupuesto</button>
+        <button class="btn ghost" type="button" id="f-cancel" hidden>Cancelar edición</button>
+      </form>
+      <p class="status" id="status">Preparando…</p>
+    </aside>
+
+<style>
+.board{min-width:0}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:14px}
+.toolbar h2{font-size:1.25rem;font-weight:700}
+.seg{display:inline-flex;background:var(--surface);border:1.5px solid var(--line);border-radius:12px;padding:3px;gap:2px}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label{padding:7px 12px;border-radius:9px;font-size:.88rem;font-weight:600;cursor:pointer;color:var(--muted);transition:background .15s,color .15s}
+.seg input:checked+label{background:var(--accent);color:var(--accent-ink)}
+.seg input:focus-visible+label{outline:3px solid var(--accent);outline-offset:2px}
+.demo-note{background:color-mix(in srgb,#E5B31C 18%,var(--surface));border:1px solid color-mix(in srgb,#E5B31C 50%,var(--line));border-radius:12px;padding:10px 14px;margin-bottom:14px;font-size:.9rem}
+.tiers{display:flex;flex-direction:column;gap:10px}
+.tier{display:grid;grid-template-columns:104px minmax(0,1fr);background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow);min-height:112px}
+.tier-label{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:10px 6px;text-align:center;background:var(--tc);color:var(--tf)}
+.tier-label b{font-family:var(--font-display);font-size:2.8rem;font-weight:800;line-height:1}
+.tier-label small{font-size:.74rem;font-weight:600;opacity:.92;line-height:1.2}
+.tier[data-t="S"]{--tc:#1E9E6A;--tf:#fff}
+.tier[data-t="A"]{--tc:#8BC34A;--tf:#16260A}
+.tier[data-t="B"]{--tc:#E8B923;--tf:#2B2000}
+.tier[data-t="C"]{--tc:#EE7F28;--tf:#2A1100}
+.tier[data-t="D"]{--tc:#D9433B;--tf:#fff}
+.tier-body{display:flex;flex-wrap:wrap;gap:12px;padding:12px;align-items:stretch}
+.tier-body .empty{margin:auto 0;color:var(--muted);font-size:.88rem;padding:0 6px}
+@media (max-width:560px){
+  .tier{grid-template-columns:minmax(0,1fr)}
+  .tier-label{flex-direction:row;justify-content:flex-start;gap:12px;padding:8px 14px}
+  .tier-label b{font-size:1.8rem}
+  .tier-label small{font-size:.8rem}
+  .tier{min-height:0}
+}
+.legend{margin:14px 2px 0;color:var(--muted);font-size:.82rem}
+</style>
+    <main class="board" id="board">
+      <div class="toolbar">
+        <h2>Ranking</h2>
+        <div class="seg" role="radiogroup" aria-label="Puntuar por">
+          <input type="radio" name="metric" id="m-total" value="total" checked><label for="m-total">Total</label>
+          <input type="radio" name="metric" id="m-mat" value="mat"><label for="m-mat">Materiales</label>
+          <input type="radio" name="metric" id="m-lab" value="lab"><label for="m-lab">Mano de obra</label>
+        </div>
+      </div>
+      <div id="demo-note" class="demo-note" hidden>Estos presupuestos son de ejemplo. Al guardar el primero tuyo, desaparecen.</div>
+      <div class="tiers" id="tiers"></div>
+      <p class="legend" id="legend"></p>
+    </main>
+  </div>
+</div>
+
+<style>
+.q{flex:1 1 230px;max-width:100%;min-width:0;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+@media (min-width:1100px){.q{max-width:calc(50% - 6px)}}
+.q-head{display:flex;align-items:flex-start;gap:8px}
+.rank{flex:none;font-family:var(--font-display);font-weight:800;font-size:.85rem;background:var(--ink);color:var(--bg);border-radius:6px;padding:2px 7px;margin-top:2px}
+.q h3{font-size:1.05rem;font-weight:700;line-height:1.25;overflow-wrap:anywhere;flex:1}
+.badge{flex:none;font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;border:1.5px dashed var(--muted);color:var(--muted);border-radius:6px;padding:1px 6px;margin-top:3px}
+.big small{display:block;color:var(--muted);font-size:.76rem;font-weight:500}
+.big strong{display:block;font-family:var(--font-display);font-size:1.75rem;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1}
+.delta{font-size:.84rem;font-weight:600;font-variant-numeric:tabular-nums}
+.delta.best{color:#17794F}
+:root[data-theme="dark"] .delta.best{color:#4FD39B}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .delta.best{color:#4FD39B}}
+.delta.more{color:var(--muted)}
+.split{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line)}
+.split i{display:block;height:100%}
+.split i.m{background:var(--mat)}.split i.l{background:var(--lab)}
+.parts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
+.parts div{min-width:0}
+.parts dt{font-size:.76rem;color:var(--muted);display:flex;align-items:center}
+.parts dd{margin:2px 0 0;font-weight:600;font-size:.92rem;font-variant-numeric:tabular-nums}
+.parts .on dd{font-weight:800}
+.meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:.8rem;color:var(--muted)}
+.chip{border-radius:20px;padding:1px 8px;font-weight:600;font-size:.74rem;background:color-mix(in srgb,#E5B31C 28%,transparent);color:var(--ink)}
+.notes{margin:0;font-size:.84rem;color:var(--muted);overflow-wrap:anywhere}
+.actions{display:flex;gap:6px;margin-top:auto}
+.mini{flex:1;background:transparent;border:1.5px solid var(--line);border-radius:8px;padding:6px 8px;font-size:.82rem;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s}
+.mini:hover{border-color:var(--muted)}
+.mini.danger.armed{background:#D9433B;border-color:#D9433B;color:#fff}
+</style>
+
+<script>
+(function(){
+  "use strict";
+  var LS_KEY="presupuestos-pintura-v1";
+  var fmtMoney=new Intl.NumberFormat("es-AR",{style:"currency",currency:"ARS",maximumFractionDigits:0});
+  var fmtPct=new Intl.NumberFormat("es-AR",{maximumFractionDigits:1});
+  var METRICS={total:"Total",mat:"Materiales",lab:"Mano de obra"};
+  var TIERS=[
+    {t:"S",max:0.05,label:"Hasta +5%"},
+    {t:"A",max:0.15,label:"+5% a +15%"},
+    {t:"B",max:0.30,label:"+15% a +30%"},
+    {t:"C",max:0.50,label:"+30% a +50%"},
+    {t:"D",max:Infinity,label:"Más de +50%"}
+  ];
+
+  var state={quotes:[],metric:"total",editingId:null,loaded:false};
+  var store={kind:"pending",coll:null};
+
+  function $(id){return document.getElementById(id);}
+  function h(tag,attrs,kids){
+    var el=document.createElement(tag);
+    if(attrs){Object.keys(attrs).forEach(function(k){
+      if(k==="class")el.className=attrs[k];
+      else if(k==="text")el.textContent=attrs[k];
+      else if(k.indexOf("on")===0)el.addEventListener(k.slice(2),attrs[k]);
+      else el.setAttribute(k,attrs[k]);
+    });}
+    (kids||[]).forEach(function(c){if(c!=null)el.appendChild(typeof c==="string"?document.createTextNode(c):c);});
+    return el;
+  }
+  function money(n){return fmtMoney.format(n).replace(/ /g," ");}
+  function parseMoney(s){
+    s=String(s||"").replace(/[^\d.,]/g,"");
+    if(!s)return 0;
+    s=s.replace(/\./g,"").replace(",",".");
+    var n=parseFloat(s);
+    return isFinite(n)&&n>0?n:0;
+  }
+  function pad(n){return n<10?"0"+n:""+n;}
+  function todayISO(){var d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());}
+  function isoDaysAgo(n){var d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());}
+  function parseISO(s){var p=String(s).split("-");return new Date(+p[0],(+p[1])-1,+p[2]);}
+  function daysSince(iso){
+    var a=parseISO(todayISO()),b=parseISO(iso);
+    return Math.round((a-b)/86400000);
+  }
+  function prettyDate(iso){
+    return parseISO(iso).toLocaleDateString("es-AR",{day:"numeric",month:"short",year:"numeric"});
+  }
+  function ageText(d){
+    if(d<=0)return d===0?"hoy":"fecha futura";
+    if(d===1)return "ayer";
+    if(d<31)return "hace "+d+" días";
+    var m=Math.round(d/30);
+    return "hace "+(m===1?"1 mes":m+" meses");
+  }
+  function newId(){return "q-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+  function val(q,m){return m==="mat"?q.mat:m==="lab"?q.lab:q.mat+q.lab;}
+
+  function demos(){
+    return [
+      {id:"d1",name:"Taller Moreno",date:isoDaysAgo(6),mat:420000,lab:680000,notes:"Dos manos, incluye enduido. Empieza en 10 días.",demo:true},
+      {id:"d2",name:"Pintura Express",date:isoDaysAgo(12),mat:380000,lab:760000,notes:"Pago 50% al inicio.",demo:true},
+      {id:"d3",name:"Hnos. Quiroga",date:isoDaysAgo(3),mat:520000,lab:700000,notes:"",demo:true},
+      {id:"d4",name:"Juan P.",date:isoDaysAgo(45),mat:450000,lab:850000,notes:"Presupuesto viejo, confirmar precio.",demo:true},
+      {id:"d5",name:"Estudio Colores",date:isoDaysAgo(9),mat:610000,lab:980000,notes:"Incluye protección de pisos y muebles.",demo:true}
+    ];
+  }
+
+  /* ---------- Cálculo del ranking ---------- */
+  function computeRanking(list,metric){
+    var sorted=list.slice().sort(function(a,b){
+      var d=val(a,metric)-val(b,metric);
+      return d!==0?d:(a.date<b.date?1:-1);
+    });
+    var min=sorted.length?val(sorted[0],metric):0;
+    return sorted.map(function(q,i){
+      var v=val(q,metric);
+      var prem=min>0?v/min-1:(v===0?0:Infinity);
+      var tier="D";
+      for(var k=0;k<TIERS.length;k++){if(prem<=TIERS[k].max){tier=TIERS[k].t;break;}}
+      return {q:q,rank:i+1,v:v,diff:v-min,prem:prem,tier:tier};
+    });
+  }
+
+  /* ---------- Render ---------- */
+  function shown(){
+    var real=state.quotes;
+    return real.length?real:demos();
+  }
+  function render(){
+    var list=shown();
+    var isDemo=!state.quotes.length;
+    $("demo-note").hidden=!isDemo;
+    renderStats(list);
+    renderTiers(list);
+    $("legend").textContent="Cada nivel mide cuánto más cuesta ("+METRICS[state.metric].toLowerCase()+") frente al presupuesto más barato: S hasta +5%, A hasta +15%, B hasta +30%, C hasta +50%, D más de +50%.";
+  }
+  function bestOf(list,m){
+    var best=null;
+    list.forEach(function(q){if(!best||val(q,m)<val(best,m))best=q;});
+    return best;
+  }
+  function stat(label,value,sub){
+    return h("div",{class:"stat"},[h("small",{text:label}),h("strong",{text:value}),h("span",{text:sub})]);
+  }
+  function renderStats(list){
+    var box=$("stats");box.textContent="";
+    var bt=bestOf(list,"total"),bm=bestOf(list,"mat"),bl=bestOf(list,"lab");
+    var tots=list.map(function(q){return val(q,"total");});
+    var spread=Math.max.apply(null,tots)-Math.min.apply(null,tots);
+    box.appendChild(stat("Mejor total",money(val(bt,"total")),bt.name));
+    box.appendChild(stat("Materiales más baratos",money(bm.mat),bm.name));
+    box.appendChild(stat("Mano de obra más barata",money(bl.lab),bl.name));
+    box.appendChild(stat("Diferencia entre extremos",money(spread),list.length+(list.length===1?" presupuesto":" presupuestos")));
+  }
+  function renderTiers(list){
+    var rows=computeRanking(list,state.metric);
+    var box=$("tiers");box.textContent="";
+    TIERS.forEach(function(T){
+      var items=rows.filter(function(r){return r.tier===T.t;});
+      var body=h("div",{class:"tier-body"},items.length?items.map(card):[h("p",{class:"empty",text:"Ningún presupuesto en este nivel"})]);
+      var label=h("div",{class:"tier-label"},[h("b",{text:T.t}),h("small",{text:T.label})]);
+      var tier=h("section",{class:"tier","data-t":T.t,"aria-label":"Nivel "+T.t},[label,body]);
+      box.appendChild(tier);
+    });
+  }
+  function card(r){
+    var q=r.q,total=q.mat+q.lab;
+    var pm=total>0?Math.round(q.mat/total*1000)/10:0;
+    var head=h("div",{class:"q-head"},[
+      h("span",{class:"rank",text:"#"+r.rank}),
+      h("h3",{text:q.name}),
+      q.demo?h("span",{class:"badge",text:"Ejemplo"}):null
+    ]);
+    var big=h("div",{class:"big"},[h("small",{text:METRICS[state.metric]}),h("strong",{text:money(r.v)})]);
+    var delta=r.diff===0
+      ?h("div",{class:"delta best",text:"El más barato en "+METRICS[state.metric].toLowerCase()})
+      :h("div",{class:"delta more",text:"+"+money(r.diff)+(isFinite(r.prem)?" ("+fmtPct.format(r.prem*100)+"%) sobre el más barato":" sobre el más barato")});
+    var split=h("div",{class:"split",role:"img","aria-label":"Materiales "+fmtPct.format(pm)+"%, mano de obra "+fmtPct.format(100-pm)+"%"},[
+      h("i",{class:"m",style:"width:"+pm+"%"}),
+      h("i",{class:"l",style:"width:"+(total>0?100-pm:0)+"%"})
+    ]);
+    var parts=h("dl",{class:"parts"},[
+      h("div",{class:state.metric==="mat"?"on":""},[h("dt",{},[h("i",{class:"dot m"}),"Materiales"]),h("dd",{text:money(q.mat)})]),
+      h("div",{class:state.metric==="lab"?"on":""},[h("dt",{},[h("i",{class:"dot l"}),"Mano de obra"]),h("dd",{text:money(q.lab)})])
+    ]);
+    var age=daysSince(q.date);
+    var meta=h("div",{class:"meta"},[
+      h("span",{text:prettyDate(q.date)+" · "+ageText(age)}),
+      age>30?h("span",{class:"chip",title:"Con inflación el precio puede haber cambiado. Conviene pedir que lo confirmen.",text:"Reconfirmar precio"}):null
+    ]);
+    var notes=q.notes?h("p",{class:"notes",text:q.notes}):null;
+    var kids=[head,big,delta,split,parts,meta,notes];
+    if(!q.demo){
+      var del=h("button",{class:"mini danger",type:"button"});
+      del.textContent="Borrar";
+      var timer=null;
+      del.addEventListener("click",function(){
+        if(del.classList.contains("armed")){clearTimeout(timer);removeQuote(q.id);return;}
+        del.classList.add("armed");del.textContent="¿Seguro? Tocá de nuevo";
+        timer=setTimeout(function(){del.classList.remove("armed");del.textContent="Borrar";},3500);
+      });
+      var edit=h("button",{class:"mini",type:"button",text:"Editar"});
+      edit.addEventListener("click",function(){startEdit(q.id);});
+      kids.push(h("div",{class:"actions"},[edit,del]));
+    }
+    return h("article",{class:"q"},kids);
+  }
+
+  /* ---------- Formulario ---------- */
+  var f={name:$("f-name"),date:$("f-date"),mat:$("f-mat"),lab:$("f-lab"),notes:$("f-notes")};
+  function updatePreview(){$("f-total").textContent=money(parseMoney(f.mat.value)+parseMoney(f.lab.value));}
+  function fmtInput(el){
+    var n=parseMoney(el.value);
+    el.value=n?new Intl.NumberFormat("es-AR",{maximumFractionDigits:2}).format(n):"";
+    updatePreview();
+  }
+  function resetForm(){
+    state.editingId=null;
+    f.name.value="";f.mat.value="";f.lab.value="";f.notes.value="";f.date.value=todayISO();
+    $("form-title").textContent="Agregar presupuesto";
+    $("f-submit").textContent="Guardar presupuesto";
+    $("f-cancel").hidden=true;$("f-err").textContent="";
+    updatePreview();
+  }
+  function startEdit(id){
+    var q=state.quotes.filter(function(x){return x.id===id;})[0];
+    if(!q)return;
+    state.editingId=id;
+    f.name.value=q.name;f.date.value=q.date;f.notes.value=q.notes||"";
+    f.mat.value=q.mat?new Intl.NumberFormat("es-AR",{maximumFractionDigits:2}).format(q.mat):"";
+    f.lab.value=q.lab?new Intl.NumberFormat("es-AR",{maximumFractionDigits:2}).format(q.lab):"";
+    $("form-title").textContent="Editar presupuesto";
+    $("f-submit").textContent="Guardar cambios";
+    $("f-cancel").hidden=false;$("f-err").textContent="";
+    updatePreview();
+    $("form-title").scrollIntoView({behavior:"smooth",block:"start"});
+    f.name.focus({preventScroll:true});
+  }
+  f.mat.addEventListener("input",updatePreview);
+  f.lab.addEventListener("input",updatePreview);
+  f.mat.addEventListener("blur",function(){fmtInput(f.mat);});
+  f.lab.addEventListener("blur",function(){fmtInput(f.lab);});
+  $("f-cancel").addEventListener("click",resetForm);
+  $("form").addEventListener("submit",function(e){
+    e.preventDefault();
+    var name=f.name.value.trim(),mat=parseMoney(f.mat.value),lab=parseMoney(f.lab.value),date=f.date.value;
+    var err="";
+    if(!name)err="Escribí el nombre del proveedor.";
+    else if(!date)err="Elegí la fecha del presupuesto.";
+    else if(mat+lab<=0)err="Cargá al menos un monto de materiales o de mano de obra.";
+    $("f-err").textContent=err;
+    if(err)return;
+    var q={id:state.editingId||newId(),name:name,date:date,mat:mat,lab:lab,notes:f.notes.value.trim()};
+    saveQuote(q);
+    resetForm();
+  });
+  document.querySelectorAll('input[name="metric"]').forEach(function(r){
+    r.addEventListener("change",function(){state.metric=r.value;render();});
+  });
+
+  /* ---------- Persistencia ---------- */
+  function setStatus(){
+    var s=$("status");
+    if(store.kind==="db")s.textContent="Tus presupuestos se guardan en tu cuenta y los ves desde cualquier dispositivo.";
+    else if(store.kind==="local")s.textContent="Tus presupuestos se guardan solo en este navegador.";
+    else s.textContent="Conectando con tu cuenta…";
+  }
+  function localSave(){
+    try{localStorage.setItem(LS_KEY,JSON.stringify(state.quotes));}catch(e){}
+  }
+  function localLoad(){
+    try{var raw=localStorage.getItem(LS_KEY);if(raw){var a=JSON.parse(raw);if(Array.isArray(a))return a;}}catch(e){}
+    return [];
+  }
+  function clean(o,id){
+    return {id:id||o.id,name:String(o.name||"").slice(0,80),date:String(o.date||todayISO()),mat:+o.mat||0,lab:+o.lab||0,notes:String(o.notes||"").slice(0,240)};
+  }
+  function saveQuote(q){
+    var i=-1;state.quotes.forEach(function(x,k){if(x.id===q.id)i=k;});
+    if(i>=0)state.quotes[i]=q;else state.quotes.push(q);
+    render();
+    if(store.kind==="db"){
+      store.coll.doc(q.id).set(q).catch(function(){$("status").textContent="No se pudo guardar en tu cuenta. Probá de nuevo.";});
+    }else localSave();
+  }
+  function removeQuote(id){
+    state.quotes=state.quotes.filter(function(x){return x.id!==id;});
+    if(state.editingId===id)resetForm();
+    render();
+    if(store.kind==="db"){
+      store.coll.doc(id).delete().catch(function(){$("status").textContent="No se pudo borrar en tu cuenta. Probá de nuevo.";});
+    }else localSave();
+  }
+  function useLocal(){
+    store.kind="local";
+    if(!state.quotes.length)state.quotes=localLoad().map(function(o){return clean(o);});
+    setStatus();render();
+  }
+  function timeout(ms){return new Promise(function(_,rej){setTimeout(function(){rej(new Error("timeout"));},ms);});}
+  async function connect(){
+    try{
+      if(!window.claude||!window.claude.use)throw new Error("sin runtime");
+      var pair=await Promise.race([Promise.all([window.claude.use("db"),window.claude.use("user")]),timeout(10000)]);
+      var db=pair[0],user=pair[1];
+      if(!db||!user)throw new Error("sin db");
+      var uid=await user.id();
+      var coll=db.collection("data/users/"+uid+"/lists/quotes");
+      var snap=await Promise.race([coll.get(),timeout(10000)]);
+      store.coll=coll;store.kind="db";
+      var rows=[];
+      snap.docs.forEach(function(d){var o=d.data();if(o&&o.name)rows.push(clean(o,d.id));});
+      if(rows.length)state.quotes=rows;
+      else if(state.quotes.length){state.quotes.forEach(function(q){coll.doc(q.id).set(q);});}
+      setStatus();render();
+    }catch(e){
+      useLocal();
+    }
+  }
+
+  resetForm();
+  setStatus();
+  render();
+  connect();
+})();
+</script>
+</body>
+</html>
